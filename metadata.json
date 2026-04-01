@@ -1,0 +1,7 @@
+{
+  "name": "SnapSolve",
+  "description": "Scan your homework and understand it instantly with step-by-step AI explanations.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

@@ -1,0 +1,89 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required) - User's unique ID
+//   - email: string (required) - User's email address
+//   - displayName: string (optional) - User's display name
+//   - isPremium: boolean (required) - Whether the user has a premium subscription
+//   - stripeCustomerId: string (optional) - Stripe customer ID
+//   - createdAt: timestamp (required) - When the profile was created
+//
+// Collection: history
+// Document ID: {historyId}
+// Fields:
+//   - id: string (required) - History item's unique ID
+//   - uid: string (required) - Owner's user ID
+//   - inputText: string (optional) - The text input for the problem
+//   - inputImage: string (optional) - The base64 image input
+//   - resultText: string (required) - The AI generated solution
+//   - isCombined: boolean (optional) - Whether this was a combined exercise solve
+//   - createdAt: timestamp (required) - When the problem was solved
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'isPremium', 'createdAt']) &&
+             data.uid is string &&
+             data.email is string &&
+             data.isPremium is bool &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidHistory(data) {
+      return data.keys().hasAll(['uid', 'resultText', 'createdAt']) &&
+             data.uid is string &&
+             data.resultText is string &&
+             data.createdAt is timestamp &&
+             (!('inputText' in data) || data.inputText is string) &&
+             (!('inputImage' in data) || data.inputImage is string || data.inputImage == null) &&
+             (!('isCombined' in data) || data.isCombined is bool);
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "cevirenalphan@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.isPremium == false;
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data)) || isAdmin();
+    }
+
+    match /history/{historyId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid && isValidHistory(request.resource.data);
+      allow delete: if isDocOwner() || isAdmin();
+      allow update: if false; // History should be immutable
+    }
+  }
+}
